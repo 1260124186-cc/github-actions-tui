@@ -36,8 +36,8 @@ type WorkflowsMsg struct {
 }
 
 type RunsMsg struct {
-	Runs       []gh.WorkflowRun
-	Err        error
+	Runs        []gh.WorkflowRun
+	Err         error
 	ResetCursor bool
 }
 
@@ -430,9 +430,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Err != nil {
 			// If job is in-progress, log fetch 404 is expected — don't show error
 			if m.logs.IsJobInProgress() {
+				// 日志尚未就绪，恢复到 step view 等待，避免卡在 loading
+				m.logs.SetLoading(false)
 				return m, nil
 			}
 			m.err = msg.Err
+			m.logs.SetLoading(false)
 			m.updateLayout()
 			return m, nil
 		}
@@ -445,6 +448,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case JobStatusMsg:
 		if msg.Err != nil {
+			// A polling failure must not interrupt an in-flight log request.
 			return m, nil
 		}
 		if m.view != ViewLogs || m.currentJob == nil {
@@ -454,13 +458,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.currentJob = msg.Job
 		jobName := msg.Job.Name
 
-		if msg.Job.Status == "completed" {
-			// Job just finished — update steps with final status, user stays in step view
-			m.logs.SetSteps(msg.Job.Steps, jobName, msg.Job.Status)
-			return m, nil
-		}
-		// Still in progress — update step display
-		m.logs.SetSteps(msg.Job.Steps, jobName, msg.Job.Status)
+		// 轮询刷新：只更新 step 数据，不重置 loading 或切换视图，避免与用户
+		// 主动打开日志（SetScrollToStep + SetLoading）竞争，导致日志停在开头或被切回 step view
+		m.logs.SetSteps(msg.Job.Steps, jobName, msg.Job.Status, false)
 		return m, nil
 
 	case TickMsg:
@@ -1039,7 +1039,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		m.updateLayout()
 
 		// Always show step view first — user presses Enter to fetch full logs
-		m.logs.SetSteps(job.Steps, job.Name, job.Status)
+		m.logs.SetSteps(job.Steps, job.Name, job.Status, true)
 		return m, nil
 
 	case ViewLogs:

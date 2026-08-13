@@ -93,18 +93,27 @@ func (m *LogsModel) SetContent(content, jobName string) {
 }
 
 // SetSteps updates the step status display. Used for both in-progress and completed jobs.
-func (m *LogsModel) SetSteps(steps []gh.JobStep, jobName, status string) {
+//
+// initial=true 表示首次进入或切换 job，会初始化 step view（重置 loading、切到步骤列表）；
+// initial=false 表示轮询刷新，只更新 step 数据，保留 loading 与当前视图，避免与用户
+// 主动打开日志的操作竞争——重置 loading 会让 SetContent 误判为刷新而丢失步骤定位，
+// 切回 step view 会打断已打开的日志内容视图。
+func (m *LogsModel) SetSteps(steps []gh.JobStep, jobName, status string, initial bool) {
 	m.jobName = jobName
 	m.jobStatus = status
 	m.steps = steps
-	m.loading = false
-	m.showingSteps = true
 
-	// Preserve cursor if refreshing the same job
 	if m.stepCursor >= len(steps) {
 		m.stepCursor = 0
 		m.stepOffset = 0
 	}
+
+	if !initial {
+		return
+	}
+
+	m.loading = false
+	m.showingSteps = true
 }
 
 // InStepView returns true when the step list is being shown (not log content).
@@ -423,9 +432,9 @@ func (m *LogsModel) jumpToMatch() {
 func (m *LogsModel) SetSize(width, height int) {
 	m.width = width
 	m.height = height
-	innerW := width - 4  // border(2) + padding(2)
-	headerH := 2         // title + separator
-	footerH := 1         // scroll info
+	innerW := width - 4 // border(2) + padding(2)
+	headerH := 2        // title + separator
+	footerH := 1        // scroll info
 	searchH := 0
 	if m.searching {
 		searchH = 1
